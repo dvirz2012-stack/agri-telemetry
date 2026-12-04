@@ -66,6 +66,7 @@ fn main() -> ! {
     let mut led = pins.gpio3.into_push_pull_output();
     let mut trig = pins.gpio16.into_push_pull_output();
     let mut echo = pins.gpio17.into_floating_input();
+    let mut buzzer = pins.gpio18.into_push_pull_output();
     let timer = hal::Timer::new_timer0(pac.TIMER0, &mut pac.RESETS, &clocks);
     loop {
         trig.set_high().unwrap();
@@ -92,8 +93,14 @@ fn main() -> ! {
         };
 
         match distance_cm {
-            Some(cm) if cm < 10 => led.set_high().unwrap(),
-            _ => led.set_low().unwrap(),
+            Some(cm) if cm < 10 =>  {
+                led.set_high().unwrap();
+                buzzer.set_high().unwrap();
+            }
+            _ => {
+                led.set_low().unwrap();
+                buzzer.set_low().unwrap();
+            }
         }
 
         delay.delay_ms(60);
