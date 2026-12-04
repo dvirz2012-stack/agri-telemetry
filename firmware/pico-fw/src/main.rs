@@ -63,15 +63,41 @@ fn main() -> ! {
     // If you have a Pico W and want to toggle a LED with a simple GPIO output pin, you can connect an external
     // LED to one of the GPIO pins, and reference that pin here. Don't forget adding an appropriate resistor
     // in series with the LED.
-    let mut led_pin = pins.gpio1.into_push_pull_output();
-    let mut button = pins.gpio2.into_pull_up_input();
+    let mut led = pins.gpio3.into_push_pull_output();
+    let mut trig = pins.gpio16.into_push_pull_output();
+    let mut echo = pins.gpio17.into_floating_input();
+    let timer = hal::Timer::new_timer0(pac.TIMER0, &mut pac.RESETS, &clocks);
     loop {
-        if button.is_low().unwrap() {
-            led_pin.set_high().unwrap();
-        } else {
-            led_pin.set_low().unwrap();
+        trig.set_high().unwrap();
+        delay.delay_us(10);
+        trig.set_low().unwrap();
+        let distance_cm: Option<u32> = 'measure: {
+            let wait_start = timer.get_counter().ticks();
+            while echo.is_low().unwrap() {
+                if timer.get_counter().ticks() - wait_start > 30_000 {
+                    break 'measure None;
+                }
+            }
+
+            let pulse_start = timer.get_counter().ticks();
+
+            while echo.is_high().unwrap() {
+                if timer.get_counter().ticks() - pulse_start > 30_000 {
+                    break 'measure None;
+                }
+            }
+
+            let pulse_us = timer.get_counter().ticks() - pulse_start;
+            Some((pulse_us / 58) as u32)
+        };
+
+        match distance_cm {
+            Some(cm) if cm < 10 => led.set_high().unwrap(),
+            _ => led.set_low().unwrap(),
         }
-        delay.delay_ms(10);
+
+        delay.delay_ms(60);
+
     }
 }
 
