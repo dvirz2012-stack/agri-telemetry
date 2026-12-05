@@ -1,24 +1,20 @@
-//! Blinks the LED on a Pico board
-//!
-//! This will blink an LED attached to GP25, which is the pin the Pico uses for the on-board LED.
 #![no_std]
 #![no_main]
 
-use core::time::Duration;
+use core::fmt::Write;
 use defmt::*;
 use defmt_rtt as _;
-use embedded_hal::digital::OutputPin;
+use embedded_hal::delay::DelayNs;
+use embedded_hal::digital::{InputPin, OutputPin};
+use hal::fugit::RateExtU32;
+use hal::gpio::{FunctionI2C, Pin, PullUp};
+use hd44780_driver::{Cursor, CursorBlink, Display, DisplayMode, HD44780};
+use heapless::String;
 use panic_probe as _;
 use rp235x_hal::clocks::init_clocks_and_plls;
 use rp235x_hal::{self as hal, entry};
-use rp235x_hal::{Clock, pac};
-use embedded_hal::digital::InputPin;
+use rp235x_hal::{pac, Clock};
 
-// Provide an alias for our BSP so we can switch targets quickly.
-// Uncomment the BSP you included in Cargo.toml, the rest of the code does not need to change.
-// use some_bsp;
-
-/// Tell the Boot ROM about our application
 #[unsafe(link_section = ".start_block")]
 #[used]
 pub static IMAGE_DEF: hal::block::ImageDef = hal::block::ImageDef::secure_exe();
@@ -31,7 +27,6 @@ fn main() -> ! {
     let mut watchdog = hal::Watchdog::new(pac.WATCHDOG);
     let sio = hal::Sio::new(pac.SIO);
 
-    // External high-speed crystal on the pico board is 12Mhz
     let external_xtal_freq_hz = 12_000_000u32;
     let clocks = init_clocks_and_plls(
         external_xtal_freq_hz,
@@ -42,8 +37,8 @@ fn main() -> ! {
         &mut pac.RESETS,
         &mut watchdog,
     )
-    .ok()
-    .unwrap();
+        .ok()
+        .unwrap();
 
     let mut delay = cortex_m::delay::Delay::new(core.SYST, clocks.system_clock.freq().to_Hz());
 
@@ -54,24 +49,45 @@ fn main() -> ! {
         &mut pac.RESETS,
     );
 
-    // This is the correct pin on the Raspberry Pico 2 board. On other boards, even if they have an
-    // on-board LED, it might need to be changed.
-    //
-    // Notably, on the Pico 2 W, the LED is not connected to any of the RP2350 GPIOs but to the cyw43 module instead.
-    // One way to do that is by using [embassy](https://github.com/embassy-rs/embassy/blob/main/examples/rp/src/bin/wifi_blinky.rs)
-    //
-    // If you have a Pico W and want to toggle a LED with a simple GPIO output pin, you can connect an external
-    // LED to one of the GPIO pins, and reference that pin here. Don't forget adding an appropriate resistor
-    // in series with the LED.
     let mut led = pins.gpio3.into_push_pull_output();
     let mut trig = pins.gpio16.into_push_pull_output();
     let mut echo = pins.gpio17.into_floating_input();
     let mut buzzer = pins.gpio18.into_push_pull_output();
+
+    let sda_pin: Pin<_, FunctionI2C, PullUp> = pins.gpio6.reconfigure();
+    let scl_pin: Pin<_, FunctionI2C, PullUp> = pins.gpio7.reconfigure();
+
+    let i2c = hal::I2C::i2c1(
+        pac.I2C1,
+        sda_pin,
+        scl_pin,
+        100.kHz(),
+        &mut pac.RESETS,
+        &clocks.system_clock,
+    );
+
+    let mut lcd = HD44780::new_i2c(i2c, 0x27, &mut delay).unwrap();
+    lcd.reset(&mut delay).unwrap();
+    lcd.clear(&mut delay).unwrap();
+    lcd.set_display_mode(
+        DisplayMode {
+            display: Display::On,
+            cursor_visibility: Cursor::Invisible,
+            cursor_blink: CursorBlink::Off,
+        },
+        &mut delay,
+    )
+        .unwrap();
+
     let timer = hal::Timer::new_timer0(pac.TIMER0, &mut pac.RESETS, &clocks);
+
     loop {
+        let mut text: String<32> = String::new();
+
         trig.set_high().unwrap();
         delay.delay_us(10);
         trig.set_low().unwrap();
+
         let distance_cm: Option<u32> = 'measure: {
             let wait_start = timer.get_counter().ticks();
             while echo.is_low().unwrap() {
@@ -92,23 +108,33 @@ fn main() -> ! {
             Some((pulse_us / 58) as u32)
         };
 
+        lcd.clear(&mut delay).unwrap();
+        lcd.set_cursor_pos(0, &mut delay).unwrap();
+
         match distance_cm {
-            Some(cm) if cm < 10 =>  {
+            Some(cm) if cm < 10 => {
+                core::write!(text, "Distance: {} cm", cm).unwrap();
+                lcd.write_str(&text, &mut delay).unwrap();
                 led.set_high().unwrap();
                 buzzer.set_high().unwrap();
             }
-            _ => {
+            Some(cm) => {
+                core::write!(text, "Far: {} cm", cm).unwrap();
+                lcd.write_str(&text, &mut delay).unwrap();
+                led.set_low().unwrap();
+                buzzer.set_low().unwrap();
+            }
+            None => {
+                lcd.write_str("No echo", &mut delay).unwrap();
                 led.set_low().unwrap();
                 buzzer.set_low().unwrap();
             }
         }
 
-        delay.delay_ms(60);
-
+        delay.delay_ms(250);
     }
 }
 
-/// Program metadata for `picotool info`
 #[unsafe(link_section = ".bi_entries")]
 #[used]
 pub static PICOTOOL_ENTRIES: [rp235x_hal::binary_info::EntryAddr; 5] = [
@@ -119,4 +145,5 @@ pub static PICOTOOL_ENTRIES: [rp235x_hal::binary_info::EntryAddr; 5] = [
     rp235x_hal::binary_info::rp_program_build_attribute!(),
 ];
 
-// End of file
+
+
