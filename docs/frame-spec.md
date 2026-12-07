@@ -67,7 +67,23 @@ would've been u16 or u32, it would cost 1-3 more bytes per frame, just to duplic
 
 ## Known limits
 - uptime_ms (u32) wraps after ~49.7 days
-- Worked example frame + CRC: TODO (next session)
+
+## Worked example
+- ``AA 55 0A 07 01 00 60 EA 00 00 9B 0A 14 19 B8 EA`` 
+
+- Breakdown of this frame: ``AA`` followed by ``55``: sync-bytes signaling the start of a new frame.
+
+**Header:**
+- ``0A``: the length of the payload (``len``).
+- ``07``: sequence number = 7; +1 per frame, wraps 255→0 (``seq``).
+
+**Payload:**
+- ``01``: the ``msg_type`` (In our case, reading: 1).
+- ``00``: the zone ID ``zone_id`` (In our case, pantry: 0).
+- ``60 EA 00 00``: ``uptime_ms`` stored in little-endian order (originally 0x0000EA60 → 60_000 ms → 60 s).
+- ``9B 0A``: ``temp`` stored in little-endian order (originally 0x0A9B, which is 2715 → 27.15 °C).
+- ``14 19``: ``humidity`` stored in little-endian order (originally 0x1914, which is 6420 → 64.20%RH).
+- ``B8 EA``: CRC-16/CCITT-FALSE over the 12 bytes 0A…19 (len+seq+payload, not the sync bytes) = 0xEAB8, sent LE (``crc``). 
 
 ## Decoder rules
 - Bad CRC → drop the frame and resume scanning at the byte **after the `0xAA`**,

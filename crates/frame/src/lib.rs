@@ -23,4 +23,14 @@ mod tests {
     fn crc_check_value() {
         assert_eq!(crc16_ccitt_false(b"123456789"), 0x29B1);
     }
+    #[test]
+    fn example_frame_crc() {
+        let data: [u8; 12] = [
+            0x0A, 0x07,
+            0x01, 0x00,
+            0x60, 0xEA, 0x00, 0x00,
+            0x9B, 0x0A, 0x14, 0x19,
+        ];
+        assert_eq!(crc16_ccitt_false(&data), 0xEAB8);
+    }
 }
