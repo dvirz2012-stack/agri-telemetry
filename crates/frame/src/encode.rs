@@ -1,5 +1,5 @@
 use crate::crc::crc16_ccitt_false;
-use crate::{FRAME_LEN, PAYLOAD_LEN, SYNC_BYTE_1, SYNC_BYTE_2, TYPE_READING};
+use crate::{FRAME_LEN, PAYLOAD_LEN, SYNC_BYTE_0, SYNC_BYTE_1, TYPE_READING};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reading {
@@ -21,8 +21,8 @@ pub fn encode_reading(seq: u8, reading: &Reading, buffer: &mut [u8]) -> Result<u
     if buffer.len() < FRAME_LEN {
         return Err(EncodeError::OutputBufferTooSmall);
     }
-    buffer[0] = SYNC_BYTE_1;
-    buffer[1] = SYNC_BYTE_2;
+    buffer[0] = SYNC_BYTE_0;
+    buffer[1] = SYNC_BYTE_1;
     buffer[2] = PAYLOAD_LEN;
     buffer[3] = seq;
     buffer[4] = TYPE_READING;
