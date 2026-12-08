@@ -1,17 +1,25 @@
-# Hardware order — Dec 2026
+# Hardware order — December 2026
 
-| Priority | Item | Must-have spec | Why | Qty | Link | Price |
-|---|---|---|---|---|---|---|
-| 1 | USB-C PD charger + USB-C cable | ≥ 20 W | Replace the lost MacBook charger — blocks all Swift work | 1 | | |
-| 2 | Digital multimeter | Basic DC voltage + continuity | Would have found this week's rail bugs in minutes | 1 | | |
-| 3 | SHT31 temp/humidity module (e.g. "SHT31-D breakout") | I2C, 3.3 V compatible | Fridge zone: ±0.3 °C vs the DHT11's ±2 °C. Shares the LCD's I2C bus | 1 | | |
-| 4 | Magnetic door contact (e.g. "MC-38") | Wired reed switch + magnet | Detect the fridge door left open | 1 | | |
-| 5 | USB-C to micro-USB **data** cable | Must say "data", not charge-only | Connect the Pico to the MacBook (USB-C only) | 1 | | |
-| 6 | Solid-core hookup wire | 22 AWG, not stranded; red, black + 1 signal colour | Cut-to-length breadboard wiring | 1 set | | |
-| 7 | Wire stripper / cutter | Rated for 22 AWG | Required to use solid-core wire | 1 | | |
-| 8 | Full-size breadboard | 830 points | One board per zone (pantry / fridge) | 2 | | |
+Ranked by priority. **Where** says where to buy: items that block this week's work, or where a cheap part is a safety risk, are bought locally.
+
+| # | Item | Spec | Qty | Where | Why | Price | Link |
+|---|---|---|---|---|---|---|---|
+| 1 | USB-C ↔ micro-USB **data** cable | Must carry data, not charge-only | 1 | **Local** | Connects the Pico 2 W to the MacBook. Blocks W2.5 (Mac as host). | | |
+| 2 | USB-C PD charger + cable | ≥ 20 W, reputable brand | 1 | **Local** | Replaces the lost MacBook charger. A temporary one works for now; no-name chargers are a fire/damage risk. | | |
+| 3 | SHT31 temperature/humidity module | I2C, 3.3 V compatible | **2** | AliExpress | Fridge zone. More accurate than the DHT11. Shares the LCD's I2C bus. Two units so they can be checked against each other. | | |
+| 4 | Soldering kit | Adjustable-temperature iron (~60 W), stand, 0.6–0.8 mm rosin-core solder, cleaning sponge/brass wool, safety glasses | 1 | Local or AliExpress | The SHT31 header pins ship unsoldered. First use with an adult present. | | |
+| 5 | Digital multimeter | DC voltage + continuity | 1 | AliExpress | Would have caught the rail bugs (3.3 V into the 5 V rail, missing ground). | | |
+| 6 | Magnetic door contact (MC-38 style) | Wired reed switch + magnet | 1 | AliExpress | Detects an open fridge door. | | |
+| 7 | 22 AWG solid-core hookup wire | Red, black, and one signal colour | 1 set | AliExpress | Clean breadboard wiring. | | |
+| 8 | Wire stripper/cutter | Rated for 22 AWG | 1 | AliExpress | For the wire above. | | |
+| 9 | Full-size breadboards | 830-point | 2 | AliExpress | One each for the pantry and fridge zones. | | |
 
 ## Notes
-- SHT31 default I2C address is 0x44 — no conflict with the LCD (0x27 or 0x3F).
-- Priority 1 is the most urgent: without it, no SSC app code can be written.
-- Wiring colour rule: red = power, black = GND, other colours = signals.
+
+- **SHT31 address:** default **0x44** (AD pin unconnected), which doesn't conflict with the LCD's 0x27 / 0x3F.
+- **Verify each SHT31 on arrival:**
+  1. Answers at I2C address 0x44.
+  2. Returns a serial number (genuine Sensirion parts do; many clones don't).
+  3. The two units agree within about ±0.5 °C side by side.
+- **Wiring colours:** red = power, black = ground, any other colour = signal.
+- **Soldering safety:** the tip runs at about 350 °C. Always use the stand, work somewhere ventilated, wear the glasses, and have an adult present the first time.
