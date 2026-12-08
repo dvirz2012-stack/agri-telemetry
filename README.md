@@ -1,8 +1,8 @@
 # agri-telemetry
 
 A prototype temperature/humidity monitoring system for the pantry and fridge: a Raspberry Pi Pico 2 W streams sensor readings
-to a macOS app that shows live conditions, estimates each item's remaining freshness, and alerts when conditions risk spoilage.
-Goal: reduce household food waste caused by poor storage. Problem and evidence: [PROBLEM.md](docs/PROBLEM.md).
+to a macOS app that shows live conditions, estimates each item's remaining freshness, and alerts when conditions risk spoilage. 
+Goal: reduce household food waste caused by poor storage. Problem and evidence: [PROBLEM.md](docs/PROBLEM.md). 
 
 ## Status
 
