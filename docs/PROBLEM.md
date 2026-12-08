@@ -45,4 +45,4 @@ The app turns that history into:
 - Waste-Not! (Newcastle University, 2026) — research system using gas sensing
   inside fridges.
 - Time-temperature indicators — smart labels used in industrial supply chains.
-  **My difference:** Expiry-date apps don't know how food was stored, and time-temperature tracking exists mostly in industrial supply chains. I bring that idea into the home: low-cost sensors in each storage zone (temperature/humidity sensors), and an app that estimates each food's remaining freshness from how it was actually stored, starting with hot-climate pantries where heat shortens shelf life.
+  **My difference:** Expiry-date apps don't know how food was stored, and time-temperature tracking exists mostly in industrial supply chains. I bring that idea into the homew-cost sensors in each storage zone (temperature/humidity sensors), and an app that estimates each food's remaining freshness from how it was actually stored, starting with hot-climate pantries where heat shortens shelf life.

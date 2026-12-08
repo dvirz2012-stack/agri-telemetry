@@ -1,6 +1,6 @@
 # Build Loop for finishing projects:
 
-## Commands
+## Command
 ``
     cargo build --release
 ``

@@ -40,10 +40,87 @@ pub fn decode_frame(frame: &[u8]) -> Result<(u8, Reading), DecodeError> {
     ))
 }
 
+#[derive(Debug)]
+pub struct Decoder {
+    buf: [u8; FRAME_LEN],
+    len: usize,
+}
+
+impl Default for Decoder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Decoder {
+    pub fn new() -> Self {
+        Self {
+            buf: [0u8; FRAME_LEN],
+            len: 0,
+        }
+    }
+
+    pub fn push(&mut self, byte: u8) -> Option<Result<(u8, Reading), DecodeError>> {
+        match self.len {
+            0 => {
+                if byte == SYNC_BYTE_0 {
+                    self.buf[0] = byte;
+                    self.len += 1;
+                }
+                None
+            }
+            1 => {
+                if byte == SYNC_BYTE_1 {
+                    self.buf[1] = byte;
+                    self.len = 2;
+                } else if byte == SYNC_BYTE_0 {
+                    self.len = 1;
+                } else {
+                    self.len = 0;
+                }
+                None
+            }
+            _ => {
+                self.buf[self.len] = byte;
+                self.len += 1;
+                if self.len < FRAME_LEN {
+                    return None;
+                }
+                let res = decode_frame(&self.buf);
+                self.len = 0;
+                if res.is_err() {
+                    let old = self.buf;
+                    for b in old[1..].iter() {
+                        self.push(*b);
+                    }
+                }
+                Some(res)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::encode_reading;
+    fn worked_reading() -> Reading {
+        Reading {
+            zone_id: 0,
+            uptime_ms: 60_000,
+            temp_centi_c: 2715,
+            humidity_centi_pct: 6420,
+        }
+    }
+    fn feed(dec: &mut Decoder, bytes: &[u8]) -> Vec<Result<(u8, Reading), DecodeError>> {
+        let mut res = Vec::new();
+        for &byte in bytes {
+            if let Some(r) = dec.push(byte) {
+                res.push(r);
+            }
+        }
+        res
+    }
     const WORKED_EXAMPLE: [u8; 16] = [
         0xAA, 0x55, 0x0A, 0x07, 0x01, 0x00, 0x60, 0xEA, 0x00, 0x00, 0x9B, 0x0A, 0x14, 0x19, 0xB8,
         0xEA,
@@ -110,5 +187,64 @@ mod tests {
         buf[1] = 0x00;
         let res = decode_frame(&buf);
         assert_eq!(res, Err(DecodeError::BadSync));
+    }
+
+    #[test]
+    fn single_frame() {
+        let mut dec = Decoder::new();
+        assert_eq!(
+            feed(&mut dec, &WORKED_EXAMPLE),
+            vec![Ok((7, worked_reading()))]
+        )
+    }
+
+    #[test]
+    fn back_to_back() {
+        let mut dec = Decoder::new();
+        assert_eq!(
+            feed(&mut dec, &WORKED_EXAMPLE),
+            vec![Ok((7, worked_reading()))]
+        );
+
+        assert_eq!(
+            feed(&mut dec, &WORKED_EXAMPLE),
+            vec![Ok((7, worked_reading()))]
+        )
+    }
+
+    #[test]
+    fn garbage_before() {
+        let mut dec = Decoder::new();
+        let mut r = feed(&mut dec, &[0x00, 0x13, 0xFF, 0xAA, 0x42]);
+        r.extend(feed(&mut dec, &WORKED_EXAMPLE));
+        assert_eq!(r, vec![Ok((7, worked_reading()))]);
+    }
+
+    #[test]
+    fn bit_flip_then_good() {
+        let mut dec = Decoder::new();
+        let mut bad = WORKED_EXAMPLE;
+        bad[10] ^= 0x01;
+        let mut r = feed(&mut dec, &bad);
+        r.extend(feed(&mut dec, &WORKED_EXAMPLE));
+        assert_eq!(r, vec![Err(DecodeError::BadCrc), Ok((7, worked_reading()))]);
+    }
+
+    #[test]
+    fn truncated_then_good() {
+        let mut dec = Decoder::new();
+        let mut r = feed(&mut dec, &WORKED_EXAMPLE[..10]);
+        r.extend(feed(&mut dec, &WORKED_EXAMPLE));
+        assert_eq!(r.last(), Some(&Ok((7, worked_reading()))));
+        assert_eq!(r.iter().filter(|x| x.is_ok()).count(), 1);
+    }
+
+    #[test]
+    fn false_sync() {
+        let mut dec = Decoder::new();
+        let mut r = feed(&mut dec, &[0xAA, 0x55]);
+        r.extend(feed(&mut dec, &WORKED_EXAMPLE));
+        assert_eq!(r.last(), Some(&Ok((7, worked_reading()))));
+        assert_eq!(r.iter().filter(|x| x.is_ok()).count(), 1);
     }
 }

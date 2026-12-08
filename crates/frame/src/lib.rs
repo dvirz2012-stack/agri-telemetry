@@ -14,6 +14,7 @@ const TYPE_READING: u8 = 0x01;
 
 pub use crc::crc16_ccitt_false;
 pub use decode::DecodeError;
+pub use decode::Decoder;
 pub use decode::decode_frame;
 pub use encode::EncodeError;
 pub use encode::Reading;
