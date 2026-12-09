@@ -10,6 +10,7 @@ cortex-m-rt = "0.7"
 heapless = "0.9.4"
 hd44780-driver = "0.4"
 embedded-hal = { version = "1.0.0" }
+dht11 = { path = "../../crates/dht11" }
 
 defmt = "1"
 defmt-rtt = "1"

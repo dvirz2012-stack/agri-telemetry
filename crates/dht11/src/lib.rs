@@ -1,13 +1,21 @@
+//! The crate is a no_std decoder for DHT11 data, no hardware, only logic.
 #![cfg_attr(not(test), no_std)]
 
+/// The error happens whenever the received checksum byte doesn't match the low 8 bits of the sum
+/// of bytes 0-3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dht11Error {
     Checksum,
 }
 
+/// Checks the given high-pulse width: ~70 us = 1, ~26-28 us = 0, 50 sits between them, so it
+/// returns `true` if the high-pulse is 1.
 pub fn bit_from_high_us(us: u32) -> bool {
     us > 50
 }
+
+/// Turns the bits into an organized array of bytes, where the MSB is first, which is the order
+/// that the sensor transmits.
 pub fn bits_to_bytes(bits: &[bool; 40]) -> [u8; 5] {
     let mut out = [0u8; 5];
     for (i, &bit) in bits.iter().enumerate() {
@@ -21,6 +29,13 @@ pub fn bits_to_bytes(bits: &[bool; 40]) -> [u8; 5] {
     out
 }
 
+/// Verifies the checksum and decodes 5 raw DHT11 bytes.
+///
+/// Returns `(temp_centi_c, humidity_centi_pct)`: temperature in 0.01 °C and
+/// humidity in 0.01 %RH, the same units as `frame::Reading`. Example: (2750, 6400) = 27.5 °C, 64 %.
+///
+/// # Errors
+/// `Dht11Error::Checksum`                           
 pub fn parse(bytes: [u8; 5]) -> Result<(i16, u16), Dht11Error> {
     let sum = bytes[0]
         .wrapping_add(bytes[1])

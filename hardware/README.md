@@ -36,6 +36,15 @@ GP3 (pin 5) → 1 kΩ → LED anode; cathode → GND (pin 8)
 
 I2C address: <0x27 or 0x3F — check your code>
 
+## DHT11
+| Sensor | Pico | Notes |
+|---     |---   | ---   |
+| GND    | Blue Rail (GND) |       |
+| VCC    | Red Rail (3V3)|       |
+| DATA   | GP15 (pin 20) | 10 kΩ pull-up: Left leg to VCC row, Right leg to DATA row.       |
+| N/C    | —            | Not connected     |
+
+
 ## Rules learned
 - A series resistor alone does not lower voltage — use a divider.
 - A rail is only power or GND if a wire connects it to a supply pin. Its color means nothing.

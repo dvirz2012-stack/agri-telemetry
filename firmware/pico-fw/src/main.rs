@@ -4,7 +4,6 @@
 use core::fmt::Write;
 use defmt::*;
 use defmt_rtt as _;
-use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::{InputPin, OutputPin};
 use hal::fugit::RateExtU32;
 use hal::gpio::{FunctionI2C, Pin, PullUp};
@@ -12,9 +11,11 @@ use hd44780_driver::{Cursor, CursorBlink, Display, DisplayMode, HD44780};
 use heapless::String;
 use panic_probe as _;
 use rp235x_hal::clocks::init_clocks_and_plls;
+use rp235x_hal::gpio::InOutPin;
 use rp235x_hal::{self as hal, entry};
-use rp235x_hal::{pac, Clock};
+use rp235x_hal::{Clock, pac};
 
+mod dht;
 #[unsafe(link_section = ".start_block")]
 #[used]
 pub static IMAGE_DEF: hal::block::ImageDef = hal::block::ImageDef::secure_exe();
@@ -37,8 +38,8 @@ fn main() -> ! {
         &mut pac.RESETS,
         &mut watchdog,
     )
-        .ok()
-        .unwrap();
+    .ok()
+    .unwrap();
 
     let mut delay = cortex_m::delay::Delay::new(core.SYST, clocks.system_clock.freq().to_Hz());
 
@@ -77,11 +78,20 @@ fn main() -> ! {
         },
         &mut delay,
     )
-        .unwrap();
+    .unwrap();
+
+    let mut dht_pin = InOutPin::new(pins.gpio15);
 
     let timer = hal::Timer::new_timer0(pac.TIMER0, &mut pac.RESETS, &clocks);
+    let mut tick: u32 = 0;
+    let mut last_dht: Option<Result<(i16, u16), dht::ReadError>> = None;
+    delay.delay_ms(1000);
 
     loop {
+        if tick.is_multiple_of(8) {
+            last_dht = Some(dht::read_dht11(&mut dht_pin, &mut delay, timer));
+        }
+        tick = tick.wrapping_add(1);
         let mut text: String<32> = String::new();
 
         trig.set_high().unwrap();
@@ -131,6 +141,26 @@ fn main() -> ! {
             }
         }
 
+        lcd.set_cursor_pos(0x40, &mut delay).unwrap();
+        let mut text2: String<32> = String::new();
+        match last_dht {
+            Some(Ok((t, h))) => {
+                core::write!(text2, "T:{}.{}C H:{}%", t / 100, (t % 100) / 10, h / 100).unwrap();
+                lcd.write_str(&text2, &mut delay).unwrap();
+            }
+            Some(Err(dht::ReadError::Timeout)) => {
+                core::write!(text2, "DHT Timeout").unwrap();
+                lcd.write_str(&text2, &mut delay).unwrap();
+            }
+            Some(Err(dht::ReadError::Checksum)) => {
+                core::write!(text2, "DHT Checksum").unwrap();
+                lcd.write_str(&text2, &mut delay).unwrap();
+            }
+            None => {
+                core::write!(text2, "DHT Wait").unwrap();
+                lcd.write_str(&text2, &mut delay).unwrap();
+            }
+        }
         delay.delay_ms(250);
     }
 }
@@ -144,6 +174,3 @@ pub static PICOTOOL_ENTRIES: [rp235x_hal::binary_info::EntryAddr; 5] = [
     rp235x_hal::binary_info::rp_cargo_homepage_url!(),
     rp235x_hal::binary_info::rp_program_build_attribute!(),
 ];
-
-
-
