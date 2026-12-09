@@ -11,6 +11,7 @@ heapless = "0.9.4"
 hd44780-driver = "0.4"
 embedded-hal = { version = "1.0.0" }
 dht11 = { path = "../../crates/dht11" }
+frame = { path = "../../crates/frame" }
 
 defmt = "1"
 defmt-rtt = "1"
