@@ -15,6 +15,8 @@ use rp235x_hal::clocks::init_clocks_and_plls;
 use rp235x_hal::gpio::InOutPin;
 use rp235x_hal::{self as hal, entry};
 use rp235x_hal::{Clock, pac};
+use usb_device::{class_prelude::*, prelude::*};
+use usbd_serial::SerialPort;
 
 const ZONE_ID: u8 = 1;
 
@@ -88,12 +90,43 @@ fn main() -> ! {
     let mut seq: u8 = 0;
     let mut buf: [u8; frame::FRAME_LEN] = [0u8; frame::FRAME_LEN];
     let timer = hal::Timer::new_timer0(pac.TIMER0, &mut pac.RESETS, &clocks);
-    let mut tick: u32 = 0;
+
+    // USB CDC serial: carries encoded frames to the Mac.
+    let usb_bus = UsbBusAllocator::new(hal::usb::UsbBus::new(
+        pac.USB,
+        pac.USB_DPRAM,
+        clocks.usb_clock,
+        true, // force VBUS detect: the board doesn't wire VBUS sensing to the USB block
+        &mut pac.RESETS,
+    ));
+
+    let mut serial = SerialPort::new(&usb_bus);
+
+    // 0x16c0:0x27dd is a shared test VID/PID: fine for a prototype, not for a product.
+    let mut usb_dev = UsbDeviceBuilder::new(&usb_bus, UsbVidPid(0x16c0, 0x27dd))
+        .strings(&[StringDescriptors::default()
+            .manufacturer("agri-telemetry")
+            .product("pico-fw")
+            .serial_number("AGRI-0001")])
+        .unwrap()
+        .device_class(2) // 2 = CDC (USB-IF class code)
+        .build();
+
+    // DHT11 needs ≥2 s between reads; +500 ms margin. Also covers the power-up warm-up.
+    const DHT_INTERVAL_MS: u64 = 2500;
+
+    // The interval for the sensor and LCD updating.
+    const FAST_TASK_INTERVAL_MS: u64 = 250;
+
+    let mut last_dht_ms: u64 = 0;
+    let mut last_fast_task_ms: u64 = 0;
     let mut last_dht: Option<Result<(i16, u16), dht::ReadError>> = None;
-    delay.delay_ms(1000);
 
     loop {
-        if tick.is_multiple_of(8) {
+        usb_dev.poll(&mut [&mut serial]);
+        let now_ms = timer.get_counter().ticks() / 1000;
+
+        if now_ms - last_dht_ms >= DHT_INTERVAL_MS {
             let res = dht::read_dht11(&mut dht_pin, &mut delay, timer);
             if let Ok((t, h)) = res {
                 let reading = Reading {
@@ -108,87 +141,74 @@ fn main() -> ! {
                 // be [0u8; frame::FRAME_LEN]. that's the exact size it should be,
                 // so unwrapping is acceptable here.
                 encode_reading(seq, &reading, &mut buf).unwrap();
+
+                // best-effort: if no host is reading, drop this frame.
+                let _ = serial.write(&buf);
                 seq = seq.wrapping_add(1);
             }
             last_dht = Some(res);
+            last_dht_ms = now_ms;
         }
-        tick = tick.wrapping_add(1);
-        let mut text: String<32> = String::new();
 
-        trig.set_high().unwrap();
-        delay.delay_us(10);
-        trig.set_low().unwrap();
+        if now_ms - last_fast_task_ms >= FAST_TASK_INTERVAL_MS {
+            let mut text: String<32> = String::new();
 
-        let distance_cm: Option<u32> = 'measure: {
-            let wait_start = timer.get_counter().ticks();
-            while echo.is_low().unwrap() {
-                if timer.get_counter().ticks() - wait_start > 30_000 {
-                    break 'measure None;
+            trig.set_high().unwrap();
+            delay.delay_us(10);
+            trig.set_low().unwrap();
+
+            let distance_cm: Option<u32> = 'measure: {
+                let wait_start = timer.get_counter().ticks();
+                while echo.is_low().unwrap() {
+                    if timer.get_counter().ticks() - wait_start > 30_000 {
+                        break 'measure None;
+                    }
+                }
+                let pulse_start = timer.get_counter().ticks();
+                while echo.is_high().unwrap() {
+                    if timer.get_counter().ticks() - pulse_start > 30_000 {
+                        break 'measure None;
+                    }
+                }
+                let pulse_us = timer.get_counter().ticks() - pulse_start;
+                Some((pulse_us / 58) as u32)
+            };
+
+            lcd.clear(&mut delay).unwrap();
+            lcd.set_cursor_pos(0, &mut delay).unwrap();
+
+            match distance_cm {
+                Some(cm) if cm < 10 => {
+                    led.set_high().unwrap();
+                    buzzer.set_high().unwrap();
+                }
+                _ => {
+                    led.set_low().unwrap();
+                    buzzer.set_low().unwrap();
                 }
             }
 
-            let pulse_start = timer.get_counter().ticks();
+            // TEMP: debug view of frame header, replaced by USB serial in W2.5
+            for &b in &buf[0..4] {
+                core::write!(text, "{:02X}", b).unwrap();
+            }
+            lcd.write_str(&text, &mut delay).unwrap();
 
-            while echo.is_high().unwrap() {
-                if timer.get_counter().ticks() - pulse_start > 30_000 {
-                    break 'measure None;
+            lcd.set_cursor_pos(0x40, &mut delay).unwrap();
+            let mut text2: String<32> = String::new();
+            match last_dht {
+                Some(Ok((t, h))) => {
+                    core::write!(text2, "T:{}.{}C H:{}%", t / 100, (t % 100) / 10, h / 100)
+                        .unwrap();
                 }
+                Some(Err(dht::ReadError::Timeout)) => core::write!(text2, "DHT Timeout").unwrap(),
+                Some(Err(dht::ReadError::Checksum)) => core::write!(text2, "DHT Checksum").unwrap(),
+                None => core::write!(text2, "DHT Wait").unwrap(),
             }
+            lcd.write_str(&text2, &mut delay).unwrap();
 
-            let pulse_us = timer.get_counter().ticks() - pulse_start;
-            Some((pulse_us / 58) as u32)
-        };
-
-        lcd.clear(&mut delay).unwrap();
-        lcd.set_cursor_pos(0, &mut delay).unwrap();
-
-        match distance_cm {
-            Some(cm) if cm < 10 => {
-                // core::write!(text, "Distance: {} cm", cm).unwrap();
-                // lcd.write_str(&text, &mut delay).unwrap();
-                led.set_high().unwrap();
-                buzzer.set_high().unwrap();
-            }
-            Some(_) => {
-                // core::write!(text, "Far: {} cm", cm).unwrap();
-                // lcd.write_str(&text, &mut delay).unwrap();
-                led.set_low().unwrap();
-                buzzer.set_low().unwrap();
-            }
-            None => {
-                // lcd.write_str("No echo", &mut delay).unwrap();
-                led.set_low().unwrap();
-                buzzer.set_low().unwrap();
-            }
+            last_fast_task_ms = now_ms;
         }
-
-        // TEMP: debug view of frame header, replaced by USB serial in W2.5
-        for &b in &buf[0..4] {
-            core::write!(text, "{:02X}", b).unwrap();
-        }
-        lcd.write_str(&text, &mut delay).unwrap();
-
-        lcd.set_cursor_pos(0x40, &mut delay).unwrap();
-        let mut text2: String<32> = String::new();
-        match last_dht {
-            Some(Ok((t, h))) => {
-                core::write!(text2, "T:{}.{}C H:{}%", t / 100, (t % 100) / 10, h / 100).unwrap();
-                lcd.write_str(&text2, &mut delay).unwrap();
-            }
-            Some(Err(dht::ReadError::Timeout)) => {
-                core::write!(text2, "DHT Timeout").unwrap();
-                lcd.write_str(&text2, &mut delay).unwrap();
-            }
-            Some(Err(dht::ReadError::Checksum)) => {
-                core::write!(text2, "DHT Checksum").unwrap();
-                lcd.write_str(&text2, &mut delay).unwrap();
-            }
-            None => {
-                core::write!(text2, "DHT Wait").unwrap();
-                lcd.write_str(&text2, &mut delay).unwrap();
-            }
-        }
-        delay.delay_ms(250);
     }
 }
 
