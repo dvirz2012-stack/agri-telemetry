@@ -32,3 +32,4 @@ Flashing the Pico (build → UF2 → BOOTSEL): see [firmware/pico-fw/README.md](
 - [Problem definition](docs/PROBLEM.md)
 - [Frame spec](docs/frame-spec.md)
 - [Decision records](docs/decisions/)
+ 
