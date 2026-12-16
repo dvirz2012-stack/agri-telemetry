@@ -1,3 +1,5 @@
 .idea/
 target/
 *.uf2
+.build/
+.swiftpm/
